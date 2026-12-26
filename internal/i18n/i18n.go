@@ -115,6 +115,7 @@ type Messages struct {
 	ProxyProfiles ProxyProfileMessages
 	// HostTags holds the host tag manager's texts; see host_tags.go.
 	HostTags HostTagMessages
+	Proxmox  ProxmoxMessages
 	// HostTypes holds the host dialog's connection-type sidebar texts; see host_types.go.
 	HostTypes HostTypeMessages
 	// History holds the command history's texts; see history.go.
@@ -1888,6 +1889,7 @@ func For(language Language) Messages {
 		messages.Credentials = chineseCredentials
 		messages.ProxyProfiles = chineseProxyProfiles
 		messages.HostTags = chineseHostTags
+		messages.Proxmox = chineseProxmox
 		messages.History = chineseHistory
 		messages.Completion = chineseCompletion
 		messages.SSHSync = chineseSSHSync
@@ -1905,6 +1907,7 @@ func For(language Language) Messages {
 		messages.Credentials = traditionalCredentials
 		messages.ProxyProfiles = traditionalProxyProfiles
 		messages.HostTags = traditionalHostTags
+		messages.Proxmox = traditionalProxmox
 		messages.History = traditionalHistory
 		messages.Completion = traditionalCompletion
 		messages.SSHSync = traditionalSSHSync
@@ -1922,6 +1925,7 @@ func For(language Language) Messages {
 		messages.Credentials = englishCredentials
 		messages.ProxyProfiles = englishProxyProfiles
 		messages.HostTags = englishHostTags
+		messages.Proxmox = englishProxmox
 		messages.History = englishHistory
 		messages.Completion = englishCompletion
 		messages.SSHSync = englishSSHSync
