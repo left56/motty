@@ -69,6 +69,7 @@ var (
 	hitDialogAgentForward         = tree.ID(hostProtocolUiHits, "dialog-agent-forward")
 	hitDialogShareTabs            = tree.ID(hostProtocolUiHits, "dialog-share-tabs")
 	hitDialogShareTabsHelp        = tree.ID(hostProtocolUiHits, "dialog-share-tabs-help")
+	hitDialogRestricted           = tree.ID(hostProtocolUiHits, "dialog-restricted")
 	hitDialogInteractiveOnly      = tree.ID(hostProtocolUiHits, "dialog-interactive-only")
 	hitDialogDeviceConsole        = tree.ID(hostProtocolUiHits, "dialog-device-console")
 	hitDialogNoHistory            = tree.ID(hostProtocolUiHits, "dialog-no-history")
@@ -927,6 +928,8 @@ func (state *State) clickHostProtocol(id gfx.ID) bool {
 	case id == hitDialogAgentForward:
 		editor.agentForward, editor.sshOverrides.agentForward = !editor.agentForward, true
 		editor.sshOverrides.agentForwardValue = editor.agentForward
+	case id == hitDialogRestricted:
+		editor.restricted = !editor.restricted
 	case id == hitDialogInteractiveOnly:
 		editor.interactiveOnly = !editor.interactiveOnly
 	case id == hitDialogDeviceConsole:
@@ -1383,6 +1386,7 @@ func (state *State) declareHostAlgoRows() {
 		state.declareDialogCheck(hitDialogNoHistory, state.messages.History.HostNoRecord, editor.noHistory, 12, 0)
 		state.declareDialogCheck(hitDialogNoShellIntegration, state.messages.SettingsNoShellIntegration, editor.noShellIntegration, 12, 0)
 		state.declareDialogCheck(hitDialogAutoRecord, state.messages.Tools.AutoRecord, editor.autoRecord, 12, 0)
+		state.declareDialogCheck(hitDialogRestricted, m.Restricted, editor.restricted, 12, 0)
 		// A device CLI is reached only interactively, so its switch implies
 		// this one, which then shows checked and cannot be turned off.
 		if editor.deviceConsole {

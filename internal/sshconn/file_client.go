@@ -354,7 +354,7 @@ func (conn *Conn) FileClient(ctx context.Context) (*ssh.Client, error) {
 	if conn.config.interactiveOnly() {
 		return nil, ErrInteractiveOnly
 	}
-	primary, err := conn.SessionClient(ctx)
+	primary, err := conn.sessionClient(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -414,7 +414,7 @@ func (conn *Conn) FileClientAlive(client *ssh.Client) bool {
 		return false
 	}
 	owner := conn.transport()
-	if owner.Client() == client {
+	if owner.authenticatedClient() == client {
 		return owner.ctx.Err() == nil
 	}
 	owner.fileMu.Lock()

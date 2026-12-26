@@ -178,6 +178,9 @@ var errNoSCP = errors.New("scp: this connection cannot use SCP")
 // SFTP and falls back to SCP only when the server refuses the SFTP subsystem,
 // never for a connection that failed.
 func openRemoteFiles(conn Connection, mode transferMode) (sftpclient.Remote, error) {
+	if policy, ok := conn.(interface{ Restricted() bool }); ok && policy.Restricted() {
+		return conn.OpenSFTP()
+	}
 	scp, canSCP := conn.(scpOpener)
 	switch mode {
 	case transferSCP:
@@ -1126,6 +1129,11 @@ func (state *State) startBorrowedShell(session *Session) {
 	state.pump(session)
 }
 
+// A host edit must not loosen the policy of a live connection.
+func (session *Session) restrictedSSH() bool {
+	return session != nil && (session.restricted || session.host.Restricted)
+}
+
 // freezeDialedSSHPolicy records the host-owned SSH policy this session is about
 // to dial, so shareFrom can match a standalone SFTP window or monitor source
 // against a live terminal transport dialed under the same policy.
@@ -1151,6 +1159,7 @@ func (session *Session) inheritDialedSSHPolicy(source *Session) {
 	session.jumpPath, session.jumpPolicies = source.jumpPath, slices.Clone(source.jumpPolicies)
 	session.proxyRoute = source.proxyRoute
 	session.interactiveOnly, session.deviceConsole = source.interactiveOnly, source.deviceConsole
+	session.restricted = source.restricted
 }
 
 // sshConfigFor is how to connect to an SSH host: its endpoint, identities and
@@ -1174,6 +1183,7 @@ func (state *State) sshConfigFor(session *Session, host Host) (config sshconn.Co
 	// must not describe this dial after the fact.
 	session.authentication = config.Authentication[sshconn.Endpoint{Host: config.Host, Port: config.Port, User: config.User}]
 	session.interactiveOnly, session.deviceConsole = config.InteractiveOnly, config.DeviceConsole
+	session.restricted = config.Restricted
 	return config, valid
 }
 
@@ -1244,7 +1254,7 @@ func (session *Session) sameSSHPolicy(other *Session) bool {
 		other.dialedAlgoMode == session.dialedAlgoMode && other.dialedAlgoList == session.dialedAlgoList &&
 		other.dialedHostAuth == session.dialedHostAuth && other.dialedHostIdentity == session.dialedHostIdentity &&
 		other.dialedHostCredential == session.dialedHostCredential && other.dialedHostIdentitiesOnly == session.dialedHostIdentitiesOnly &&
-		other.interactiveOnly == session.interactiveOnly && other.deviceConsole == session.deviceConsole &&
+		other.restricted == session.restricted && other.interactiveOnly == session.interactiveOnly && other.deviceConsole == session.deviceConsole &&
 		other.sshOptions.Equal(session.sshOptions) && other.authentication.Equal(session.authentication)
 }
 
@@ -1308,7 +1318,7 @@ func (state *State) shareBorrowedConnection(session *Session, sourceID uint32) (
 		return nil, nil
 	}
 	source, ok := state.sessionByIDPointer(sourceID)
-	if !ok || source.conn == nil || source.host.CatalogID != session.host.CatalogID || source.host.linkOrigin != session.host.linkOrigin {
+	if !ok || source.conn == nil || source.restricted != session.restricted || source.host.CatalogID != session.host.CatalogID || source.host.linkOrigin != session.host.linkOrigin {
 		return nil, nil
 	}
 	lender, ok := source.conn.(sharer)

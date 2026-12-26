@@ -235,6 +235,10 @@ the first window as usual. Add `--command "adb devices"` to type that line into
 the new shell once it is ready; the shell stays open afterwards, and the command
 replaces the shell's saved startup command for that terminal only.
 
+Enable **Restricted mode** under the SSH host’s advanced options and reconnect for a manual terminal with SFTP browsing and uploads. For one launch, use `motty --restricted deploy@server.example.com` or `motty /SSH2 /RESTRICTED /L deploy /P 22 server.example.com`. `/RESTRICTED` is Motty’s extension to the SecureCRT command line. The tab keeps its restriction on reconnect without changing the saved host.
+
+Open the file panel manually and confirm the destination before uploading. Restricted mode skips command probes, shell integration, login automation and file-based endpoint probes. SSH host key verification still applies. A refused subsystem stops the operation without an SCP, privileged or new-connection fallback. Adding `--interactive-only` disables SFTP too. The server can still audit manual commands and transfers.
+
 External launchers can add `--interactive-only` to keep a session to its
 interactive shell with no background probes, and `--idle-keepalive 1m` to send
 the protocol's idle probe (NUL for SSH) after a confirmed idle prompt. The

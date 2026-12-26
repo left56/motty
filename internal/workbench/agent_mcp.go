@@ -416,7 +416,7 @@ func newAgentBackend(catalog hostCatalog, options AgentOptions) *agentBackend {
 	}
 	initial := make(map[string]bool, len(catalog.agentHosts))
 	for _, host := range catalog.hosts {
-		if host.isSSH() && catalog.agentHosts[host.CatalogID] {
+		if host.isSSH() && !host.Restricted && catalog.agentHosts[host.CatalogID] {
 			initial[host.CatalogID] = true
 		}
 	}
@@ -498,7 +498,7 @@ func (b *agentBackend) currentHosts() []Host {
 	all := b.snapshot().hosts
 	hosts := make([]Host, 0, len(all))
 	for _, host := range all {
-		if host.isSSH() && permitted[host.CatalogID] {
+		if host.isSSH() && !host.Restricted && permitted[host.CatalogID] {
 			hosts = append(hosts, host)
 		}
 	}
@@ -752,6 +752,9 @@ func (b *agentBackend) resolve(handle string) (Host, error) {
 }
 
 func (b *agentBackend) entryFor(host Host) (*agentEntry, error) {
+	if host.Restricted {
+		return nil, errAgentNoHost
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {

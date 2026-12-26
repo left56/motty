@@ -1308,7 +1308,7 @@ func (state *State) pasteTerminal(session *Session, value string) (accepted, red
 	if t == nil {
 		return false, false
 	}
-	if !state.typed(session, encodeTerminalPaste(value, t)) {
+	if !state.manualText(session, encodeTerminalPaste(value, t)) {
 		return false, t.prediction.reset()
 	}
 	return true, t.prediction.paste(t, value, state.now(), t.inputLine && !session.isLocal(), t.lastInputID)
@@ -1335,7 +1335,7 @@ func (state *State) pasteIntoTerminal(session *Session) {
 		// to do so, as it gets from iTerm2, Ghostty and kitty. Without bracketed
 		// paste an empty paste is no event at all, so nothing is sent.
 		if session.term.screen.Modes().BracketedPaste {
-			state.typed(session, encodeTerminalPaste("", session.term))
+			state.manualText(session, encodeTerminalPaste("", session.term))
 		}
 		return
 	}

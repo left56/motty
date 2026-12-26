@@ -68,6 +68,8 @@ var (
 	// interactive session, so a service that needs another session channel on
 	// it (such as SFTP or SCP) is refused instead of sent.
 	ErrInteractiveOnly = errors.New("sshconn: interactive session only")
+	// ErrRestricted is a local policy decision. Do not retry using another protocol.
+	ErrRestricted = errors.New("sshconn: operation disabled in restricted mode")
 )
 
 // maxPasswordAttempts is how many passwords the user may try per method.
@@ -381,6 +383,8 @@ type Config struct {
 	// none of those may be sent to one. The cost is that the host's system and
 	// default shell stay unknown, and that directories cannot be followed.
 	InteractiveOnly bool
+	// Restricted permits a manual PTY and plain SFTP on the authenticated transport.
+	Restricted bool
 	// DeviceConsole says the interactive session is a network device's command
 	// line rather than a shell: one command line at a time, a prompt when it
 	// returns, no shell syntax and no exit status. The shell is reported as
@@ -426,6 +430,9 @@ type Config struct {
 // session: by the owner's choice, or because that session is a device CLI.
 func (config *Config) interactiveOnly() bool { return config.InteractiveOnly || config.DeviceConsole }
 
+// Restricted returns the policy frozen when this connection was dialed.
+func (conn *Conn) Restricted() bool { return conn.config.Restricted }
+
 // commandSessionsDisabled reports whether auxiliary command sessions (exec)
 // must be withheld on this connection: the owner confined it to its interactive
 // session, the server's banner identifies a device CLI or single-channel
@@ -434,7 +441,7 @@ func (config *Config) interactiveOnly() bool { return config.InteractiveOnly || 
 // confinement (Config.interactiveOnly): a banner or a refused command probe
 // does not prove that SFTP is unavailable.
 func (conn *Conn) commandSessionsDisabled() bool {
-	return conn.config.interactiveOnly() || InteractiveOnlyBanner(conn.Status().ServerVersion) ||
+	return conn.Restricted() || conn.config.interactiveOnly() || InteractiveOnlyBanner(conn.Status().ServerVersion) ||
 		conn.config.ProbesRefused || conn.probeState().hasRefused()
 }
 
@@ -648,10 +655,17 @@ func (conn *Conn) waitPrimaryShell() {
 // drops it for anything but a shell (ADR 0025). It returns early, with the
 // error that ended the wait, when ctx or the connection is done.
 func (conn *Conn) SessionClient(ctx context.Context) (*ssh.Client, error) {
+	if conn.Restricted() {
+		return nil, ErrRestricted
+	}
+	return conn.sessionClient(ctx)
+}
+
+func (conn *Conn) sessionClient(ctx context.Context) (*ssh.Client, error) {
 	if err := conn.CommandReady(ctx); err != nil {
 		return nil, err
 	}
-	client := conn.Client()
+	client := conn.authenticatedClient()
 	if client == nil {
 		return nil, errors.New("sshconn: not connected")
 	}
@@ -706,8 +720,15 @@ func (conn *Conn) Status() Status {
 // connection failed, was closed, or its session ended.
 func (conn *Conn) Done() <-chan struct{} { return conn.done }
 
-// Client returns the authenticated SSH client, or nil before PhaseConnected.
+// Client withholds the general-purpose client on restricted connections.
 func (conn *Conn) Client() *ssh.Client {
+	if conn.Restricted() {
+		return nil
+	}
+	return conn.authenticatedClient()
+}
+
+func (conn *Conn) authenticatedClient() *ssh.Client {
 	conn.mu.Lock()
 	defer conn.mu.Unlock()
 	return conn.client
@@ -726,6 +747,9 @@ func (conn *Conn) DialContext(ctx context.Context, network, address string) (net
 // DialProxyJumpContext opens a TCP stream through this connection's innermost
 // authenticated proxy jump. It fails if the connection has no live jump.
 func (conn *Conn) DialProxyJumpContext(ctx context.Context, endpoint Endpoint) (net.Conn, error) {
+	if conn.Restricted() {
+		return nil, ErrRestricted
+	}
 	owner := conn
 	if conn.owner != nil {
 		owner = conn.owner
@@ -1090,6 +1114,10 @@ func (conn *Conn) run() {
 }
 
 func (conn *Conn) connect() error {
+	// Shell relays bootstrap the next hop by typing a command into a PTY.
+	if conn.Restricted() && len(conn.config.Relays) != 0 {
+		return ErrRestricted
+	}
 	if err := conn.config.validate(); err != nil {
 		return err
 	}
@@ -1174,7 +1202,7 @@ func (conn *Conn) connect() error {
 	// until the answer arrives, so a guess that is about to be checked is not
 	// published at all.
 	guess := classifyBanner(serverVersion)
-	ask := !conn.config.interactiveOnly() && !conn.config.ProbesRefused && !conn.config.NoProbes && StandardImplementation(serverVersion) &&
+	ask := !conn.Restricted() && !conn.config.interactiveOnly() && !conn.config.ProbesRefused && !conn.config.NoProbes && StandardImplementation(serverVersion) &&
 		(guess == SystemUnknown || guess == SystemUbuntu || guess == SystemDebian)
 	conn.update(func(status *Status) {
 		status.Phase = PhaseConnected
@@ -1296,7 +1324,7 @@ func (conn *Conn) handshake(endpoint Endpoint, socket net.Conn, known *hostKeys)
 	target := (Endpoint{Host: conn.config.Host, Port: conn.config.Port, User: conn.config.User}).normalized()
 	// Restricted gateways can end the transport on a global keepalive request;
 	// TCP probes detect a lost network path without sending SSH protocol traffic.
-	useTCP := keepAlive.UseTCP || conn.config.interactiveOnly() && endpoint.normalized() == target
+	useTCP := keepAlive.UseTCP || (conn.Restricted() || conn.config.interactiveOnly()) && endpoint.normalized() == target
 	tcpKeepAlive := useTCP && ConfigureTCPKeepAlive(socket, keepAlive)
 	if endpoint.normalized() == target {
 		conn.mu.Lock()

@@ -31,6 +31,8 @@ const (
 
 // ShellConfig describes an interactive shell with a pseudo-terminal.
 type ShellConfig struct {
+	// ManualTerminal identifies a user-operated terminal, never an automation job.
+	ManualTerminal bool
 	// Cols and Rows are the terminal size in cells.
 	Cols, Rows int
 	// PixelWidth and PixelHeight are the text area in device pixels, the pty
@@ -135,7 +137,13 @@ func (conn *Conn) OpenShell(config ShellConfig) (*Shell, error) {
 // OpenShellContext bounds the SSH channel and PTY handshake. Once open the
 // caller owns the shell and closes it independently of the request context.
 func (conn *Conn) OpenShellContext(ctx context.Context, config ShellConfig) (*Shell, error) {
-	client := conn.Client()
+	if conn.Restricted() {
+		if !config.ManualTerminal || config.Command != "" || config.Sudo {
+			return nil, ErrRestricted
+		}
+		config.SetEnv, config.X11, config.AgentForward, config.IntegrateShell = nil, nil, false, false
+	}
+	client := conn.authenticatedClient()
 	if client == nil {
 		return nil, errors.New("sshconn: not connected")
 	}

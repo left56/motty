@@ -458,7 +458,7 @@ func (session *Session) interactiveOnlyRZ() bool {
 // Neither its parent's last report nor the file panel says where it is.
 func (state *State) terminalUploadAt(x, y float32) (terminalDrop, bool) {
 	session, bounds, ok := state.terminalPaneAt(x, y)
-	if !ok || session.isLocal() || !session.canBrowseFiles() || session.conn == nil || session.phase != sshconn.PhaseConnected || session.containerCommand != "" {
+	if !ok || session.restrictedSSH() || session.isLocal() || !session.canBrowseFiles() || session.conn == nil || session.phase != sshconn.PhaseConnected || session.containerCommand != "" {
 		return terminalDrop{}, false
 	}
 	if session.host.interactiveOnly() {
@@ -489,6 +489,10 @@ func (state *State) terminalUploadAt(x, y float32) (terminalDrop, bool) {
 // the terminal can be sent with it as the shell's own user. The answer runs on
 // its own goroutine: the window keeps painting while the server answers.
 func (state *State) probeShellRZ(session *Session) {
+	if session.restrictedSSH() {
+		session.shellRZ = sshconn.RZUnknown
+		return
+	}
 	if session == nil || session.isLocal() || session.conn == nil || session.containerCommand != "" {
 		return
 	}
@@ -558,7 +562,7 @@ func (t *terminal) promptDrawnAfterInput() bool {
 // still use SFTP if the login shell confirmed its destination.
 func (state *State) uploadToTerminalWithRZ(upload terminalDrop, paths []string) bool {
 	session, ok := state.sessionByIDPointer(upload.session)
-	if !ok {
+	if !ok || session.restrictedSSH() {
 		return false
 	}
 	if len(paths) == 0 || len(paths) > maxSendFiles {

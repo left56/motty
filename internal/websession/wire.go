@@ -29,6 +29,7 @@ var wireSentinels = []struct {
 	{errAuthFailed, sshconn.ErrAuthFailed},
 	{errDisconnected, sshconn.ErrDisconnected},
 	{errInteractiveOnly, sshconn.ErrInteractiveOnly},
+	{"restricted", sshconn.ErrRestricted},
 	{errCommandTooLarge, sshconn.ErrCommandOutputTooLarge},
 	{errCommandRefused, sshconn.ErrCommandRefused},
 	{errIntegrationUnavailable, sshconn.ErrIntegrationUnavailable},
@@ -88,6 +89,7 @@ type Config struct {
 	KeepAlive                 sshconn.KeepAliveConfig       `json:"keep_alive,omitempty"`
 	EndpointKeepAlive         []KeepAliveEntry              `json:"endpoint_keep_alive,omitempty"`
 	InteractiveOnly           bool                          `json:"interactive_only,omitempty"`
+	Restricted                bool                          `json:"restricted,omitempty"`
 	DeviceConsole             bool                          `json:"device_console,omitempty"`
 	PrimaryShell              bool                          `json:"primary_shell,omitempty"`
 	ProbesRefused             bool                          `json:"probes_refused,omitempty"`
@@ -147,6 +149,7 @@ func ConfigFromSSH(config sshconn.Config) Config {
 		DialTimeout:             config.DialTimeout,
 		KeepAlive:               config.KeepAlive,
 		InteractiveOnly:         config.InteractiveOnly,
+		Restricted:              config.Restricted,
 		DeviceConsole:           config.DeviceConsole,
 		PrimaryShell:            config.PrimaryShell,
 		ProbesRefused:           config.ProbesRefused,
@@ -195,6 +198,7 @@ func (wire Config) SSHConfig() sshconn.Config {
 		DialTimeout:             wire.DialTimeout,
 		KeepAlive:               wire.KeepAlive,
 		InteractiveOnly:         wire.InteractiveOnly,
+		Restricted:              wire.Restricted,
 		DeviceConsole:           wire.DeviceConsole,
 		PrimaryShell:            wire.PrimaryShell,
 		ProbesRefused:           wire.ProbesRefused,
@@ -332,6 +336,7 @@ func (wire Status) SSHStatus() sshconn.Status {
 
 // ShellConfig is the serializable part of sshconn.ShellConfig.
 type ShellConfig struct {
+	ManualTerminal   bool              `json:"manual_terminal,omitempty"`
 	Cols             int               `json:"cols"`
 	Rows             int               `json:"rows"`
 	PixelWidth       int               `json:"pixel_width,omitempty"`
@@ -361,6 +366,7 @@ func ShellConfigFromSSH(config sshconn.ShellConfig) ShellConfig {
 		Command:          config.Command,
 		Sudo:             config.Sudo,
 		SudoPassword:     config.SudoPassword,
+		ManualTerminal:   config.ManualTerminal,
 		IntegrateShell:   config.IntegrateShell,
 		IntegrationToken: config.IntegrationToken,
 		StartDirectory:   config.StartDirectory,
@@ -382,6 +388,7 @@ func (wire ShellConfig) SSHShellConfig() sshconn.ShellConfig {
 		Command:          wire.Command,
 		Sudo:             wire.Sudo,
 		SudoPassword:     wire.SudoPassword,
+		ManualTerminal:   wire.ManualTerminal,
 		IntegrateShell:   wire.IntegrateShell,
 		IntegrationToken: wire.IntegrationToken,
 		StartDirectory:   wire.StartDirectory,

@@ -4176,6 +4176,8 @@ var chineseTools = ToolsMessages{
 	ShareTabs:                         "新建会话时自动复用 SSH 连接",
 	ShareTabsNote:                     "当主机 A 和 B 的连接配置一致（登录后命令可以不同）且均开启此选项时，若 A 已连接，新建 B 的会话将自动复用 A 的 SSH 连接，并执行 B 的登录后命令，避免重复认证。复制当前终端不受此选项影响。若堡垒机会将连接绑定到指定目标机，请保持关闭。",
 	AgentForward:                      "转发 ssh-agent",
+	Restricted:                        "受限模式（仅手动终端和普通 SFTP）",
+	ErrRestrictedSSH:                  "受限模式仅支持标准 SSH 连接。",
 	InteractiveOnly:                   "仅交互会话(不发送后台探测命令)",
 	DeviceConsole:                     "网络设备命令行(交换机、路由器等,没有 shell)",
 	AgentAccess:                       "允许 MCP 代理主动连接此主机",

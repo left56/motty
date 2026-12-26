@@ -56,6 +56,20 @@ type Shell interface {
 	Close()
 }
 
+// A restricted PTY rejects writes by default, including direct Shell.Write calls
+// from automation. Only the keyboard/paste path and terminal query replies can
+// use the underlying writer. Keep the rest of the shell lifecycle unchanged.
+type restrictedShell struct{ Shell }
+
+func (*restrictedShell) Write([]byte) bool { return false }
+
+func (s *restrictedShell) WriteProtocol(p []byte) bool {
+	if transport, ok := s.Shell.(interface{ WriteProtocol([]byte) bool }); ok {
+		return transport.WriteProtocol(p)
+	}
+	return s.Shell.Write(p)
+}
+
 // isolatedScreenReflowShell reports whether shell's host reflows its screen
 // independently of the terminal's scrollback, as ConPTY does.
 func isolatedScreenReflowShell(shell Shell) bool {
@@ -1314,13 +1328,17 @@ func (t *terminal) writeInput(p []byte, lineEnding bool) bool {
 		}
 		return true
 	}
+	return t.writeTerminalBytes(t.shell, p, lineEnding)
+}
+
+func (t *terminal) writeTerminalBytes(shell Shell, p []byte, lineEnding bool) bool {
 	if lineEnding {
 		p = enterLineEnding(p, t.enterCRLF)
 	}
-	if t.encoding == "" || t.encoding == charset.UTF8 {
-		return t.shell.Write(p)
+	if t.encoding != "" && t.encoding != charset.UTF8 {
+		p = charset.EncodeInput(p, t.encoding)
 	}
-	return t.shell.Write(charset.EncodeInput(p, t.encoding))
+	return shell.Write(p)
 }
 
 // send writes input to the shell. Typing returns the view to the live screen.
@@ -1342,7 +1360,7 @@ func (t *terminal) sendKeyState(p []byte) bool {
 	if t.transferHoldsInput {
 		return false
 	}
-	return t.sendLogicalInput(p, nil, true, false, false, true)
+	return t.sendManualInput(p, nil, false, false, true)
 }
 
 // A confirmed input snapshot has already drained and validated its owner.
@@ -1360,7 +1378,14 @@ func (t *terminal) sendKey(p []byte) bool {
 	if t.transferHoldsInput {
 		return false
 	}
-	return t.sendLogicalInput(p, p, true, true, false, true)
+	return t.sendManualInput(p, p, true, false, true)
+}
+
+func (t *terminal) sendManualInput(p, logical []byte, typing, unknown, verbatim bool) bool {
+	if t.transferHoldsInput {
+		return false
+	}
+	return t.deliverLogicalInput(injectionInput{bytes: p, logical: logical, typing: typing, unknown: unknown, verbatim: verbatim, manual: true}, true)
 }
 
 func (t *terminal) sendLogicalInput(p, logical []byte, drain, typing, unknown, verbatim bool) bool {
@@ -1377,6 +1402,10 @@ func (t *terminal) sendEncodedText(wire, text []byte) bool {
 }
 
 func (t *terminal) deliverLogicalInput(input injectionInput, drain bool) bool {
+	guard, restricted := t.shell.(*restrictedShell)
+	if restricted && !input.manual {
+		return false
+	}
 	t.stopExpect()
 	t.cancelTOTPWait()
 	t.cancelTelnetLogin()
@@ -1451,6 +1480,12 @@ func (t *terminal) deliverLogicalInput(input injectionInput, drain bool) bool {
 	}
 	var accepted bool
 	switch {
+	case restricted:
+		// Draining pending output can replace the PTY. Never redirect a key.
+		if t.shell != guard {
+			return false
+		}
+		accepted = t.writeTerminalBytes(guard.Shell, input.bytes, !input.verbatim)
 	case input.encoded:
 		wire := input.bytes
 		if !input.verbatim {
@@ -1611,7 +1646,7 @@ func (t *terminal) sendIdleKeepAlive(p []byte) bool {
 func (t *terminal) configureIdleKeepAlive(session *Session) {
 	t.idleInterval, t.idlePayload, t.idleConsole = 0, nil, false
 	host := session.host
-	if session.isLocal() || !idleKeepAliveProtocol(host.Protocol) || host.IdleKeepAlive <= 0 {
+	if session.restrictedSSH() || session.isLocal() || !idleKeepAliveProtocol(host.Protocol) || host.IdleKeepAlive <= 0 {
 		return
 	}
 	payload, err := host.idleInputBytes()
@@ -2002,14 +2037,15 @@ func (state *State) openShell(session *Session) {
 	// that cannot be integrated) is learned by the probe after the shell starts.
 	// A container shell is not the host's shell: it has no folder or prompt to
 	// report, whether it runs over SSH or in a distribution.
-	config.IntegrateShell = session.mcpDuplicate == nil && !session.usesLoginSteps() && session.containerCommand == "" && (session.isLocal() || (!state.shellIntegrationOff && !session.host.NoShellIntegration && session.host.isSSH() && !session.host.bootTerminal() && !session.host.interactiveOnly() &&
+	config.ManualTerminal = session.restrictedSSH() && session.mcpDuplicate == nil && session.containerCommand == "" && !session.containerSudo
+	config.IntegrateShell = !session.restrictedSSH() && session.mcpDuplicate == nil && !session.usesLoginSteps() && session.containerCommand == "" && (session.isLocal() || (!state.shellIntegrationOff && !session.host.NoShellIntegration && session.host.isSSH() && !session.host.bootTerminal() && !session.host.interactiveOnly() &&
 		(state.terminalCommandBlocks || session.host.LoginCommand != "" || !state.sftpFollowOff || state.sftpTerminalFollow || state.tabTitleMode == tabTitleDirectory ||
 			!state.history.suggestOff && !session.host.NoHistory)))
 	config.IntegrationToken = t.folderToken
-	if !session.isLocal() {
+	if !session.restrictedSSH() && !session.isLocal() {
 		config.StartDirectory = session.startDirectory
 	}
-	if session.hasServer() && session.containerCommand == "" {
+	if !session.restrictedSSH() && session.hasServer() && session.containerCommand == "" {
 		var valid bool
 		config.SetEnv, valid = parseHostSetEnv(session.host.SetEnv)
 		if !valid {
@@ -2018,13 +2054,13 @@ func (state *State) openShell(session *Session) {
 		}
 	}
 	t.integrated = config.IntegrateShell
-	if session.host.ForwardX11 && session.host.isSSH() && !session.host.bootTerminal() {
+	if !session.restrictedSSH() && session.host.ForwardX11 && session.host.isSSH() && !session.host.bootTerminal() {
 		environ := x11fwd.CurrentEnviron()
 		environ.Server = state.x11Server
 		config.X11 = &environ
 		config.X11Builtin = state.x11Builtin()
 	}
-	if session.host.AgentForward && session.host.isSSH() && !session.host.bootTerminal() {
+	if !session.restrictedSSH() && session.host.AgentForward && session.host.isSSH() && !session.host.bootTerminal() {
 		config.AgentForward = true
 	}
 	// A host with an explicit remote charset keeps the server's own locale:
@@ -2208,6 +2244,10 @@ func (state *State) shellOpened(session *Session, shell Shell, err error) {
 	if t.decoder != nil {
 		t.decoder.Reset()
 	}
+	if session.restrictedSSH() {
+		shell = &restrictedShell{shell}
+		t.integrated = false
+	}
 	t.shell = shell
 	t.promptBlocks = state.promptCommandBlocks(session)
 	t.promptMenu = !sshconn.StandardImplementation(session.serverVersion)
@@ -2289,7 +2329,7 @@ func (state *State) shellOpened(session *Session, shell Shell, err error) {
 	state.describe(session)
 	if len(earlyText) > 0 && state.acceptsStartupText(session) &&
 		!state.guardTerminalText(session, app.TextEvent{Kind: app.TextInsert, Text: string(earlyText)}) {
-		state.typed(session, earlyText)
+		state.manualText(session, earlyText)
 	}
 }
 
@@ -3422,7 +3462,7 @@ func (state *State) terminalText(sessionID uint32, event app.TextEvent) app.Text
 		// Typed text is short; a stack buffer keeps this off the heap per key.
 		var scratch [16]byte
 		input := append(scratch[:0], event.Text...)
-		if state.typed(session, input) {
+		if state.manualText(session, input) {
 			// The typed text is drawn at once, ahead of the server's echo; the
 			// event asks for that frame, which committed terminal text otherwise
 			// never gets.
@@ -3445,7 +3485,7 @@ func (state *State) terminalText(sessionID uint32, event app.TextEvent) app.Text
 			return app.TextState{}
 		}
 		if state.modal != modalTerminalInput && t.screen.Modes().BracketedPaste {
-			state.typed(session, term.EncodePaste("", true))
+			state.manualText(session, term.EncodePaste("", true))
 		}
 	case app.TextSetMarked:
 		redraw = t.prediction.reset()
@@ -3758,7 +3798,7 @@ func (state *State) terminalEnter(source *Session, event gfx.KeyEvent) gfx.Event
 				state.completionFlushPendingCycle(source)
 			}
 		}
-		accepted := t.sendLogicalInput(wire, logical, true, true, len(logical) == 0, false)
+		accepted := t.sendManualInput(wire, logical, true, len(logical) == 0, false)
 		if accepted {
 			state.wakeTypingBehindProbe(target)
 		}

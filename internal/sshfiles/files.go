@@ -23,11 +23,24 @@ import (
 
 // OpenSFTP opens the SFTP backend for conn.
 func OpenSFTP(conn *sshconn.Conn) (sftpclient.Remote, error) {
+	if conn.Restricted() {
+		// FileClient returns only the authenticated primary in restricted mode.
+		// No second channel for comparison, identity reads or protocol fallback.
+		ctx := context.Background()
+		client, err := conn.FileClient(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return sftpclient.OpenRestricted(ctx, client, func() bool { return conn.FileClientAlive(client) })
+	}
 	return openFileRemote(conn, context.Background(), sftpclient.OpenWithin)
 }
 
 // OpenSudoSFTP opens SFTP through a command run under sudo.
 func OpenSudoSFTP(conn *sshconn.Conn, password string) (sftpclient.Remote, error) {
+	if conn.Restricted() {
+		return nil, sshconn.ErrRestricted
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	return openFileRemote(conn, ctx, func(ctx context.Context, client *ssh.Client) (sftpclient.Remote, error) {
@@ -37,6 +50,9 @@ func OpenSudoSFTP(conn *sshconn.Conn, password string) (sftpclient.Remote, error
 
 // OpenSCP opens the SCP backend for a server that has no SFTP subsystem.
 func OpenSCP(conn *sshconn.Conn) (sftpclient.Remote, error) {
+	if conn.Restricted() {
+		return nil, sshconn.ErrRestricted
+	}
 	// SCP runs commands rather than a subsystem, and its opener has no context to
 	// honor; the endpoint comparison below still ends on its own deadline.
 	return openFileRemote(conn, context.Background(), func(_ context.Context, client *ssh.Client) (sftpclient.Remote, error) {

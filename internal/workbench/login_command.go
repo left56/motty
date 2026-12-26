@@ -1124,6 +1124,9 @@ func (t *terminal) armInitialization(state *State, session *Session) {
 		session.loginResults = nil
 		session.loginAborted = ""
 	}
+	if session.restrictedSSH() {
+		return
+	}
 	if session.host.isWSL() {
 		t.login.armLocal(session.host.LoginCommand)
 		return

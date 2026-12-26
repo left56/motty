@@ -552,7 +552,7 @@ func (state *State) openSFTP(session *Session) {
 		view.status = state.messages.SFTPDedicatedConnecting
 		return
 	}
-	if session.fileConnectionSeparate && !view.ownConnection() {
+	if session.fileConnectionSeparate && !session.restrictedSSH() && !view.ownConnection() {
 		// This server already refused a channel on the terminal transport:
 		// opening the files the same way would fail the same way, so the panel
 		// connects for itself from the start.

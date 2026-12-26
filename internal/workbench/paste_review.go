@@ -374,7 +374,7 @@ func (state *State) confirmPasteLines() {
 	if value == "" || state.pasteReviewComposing() {
 		return
 	}
-	options := pasteOptions{submitLast: true, waitForPrompt: state.pasteReview.waitForPrompt}
+	options := pasteOptions{manual: true, submitLast: true, waitForPrompt: state.pasteReview.waitForPrompt}
 	if options.waitForPrompt {
 		if ready, _ := state.pasteReviewPrompt(session); !ready {
 			return

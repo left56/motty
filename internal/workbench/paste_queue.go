@@ -13,6 +13,7 @@ const (
 )
 
 type pasteOptions struct {
+	manual bool // explicitly reviewed clipboard text, not a snippet
 	// submitLast says whether the last line is submitted too; a paste always
 	// submits it, a snippet leaves that to its Run setting.
 	submitLast    bool
@@ -102,6 +103,8 @@ func (state *State) sendPasteLine(session *Session, now time.Duration) bool {
 	var accepted bool
 	if q.waitForPrompt {
 		accepted = t.sendAtPastePrompt(input)
+	} else if q.manual {
+		accepted = state.manualText(session, input)
 	} else {
 		accepted = state.typed(session, input)
 	}
@@ -132,7 +135,7 @@ func (state *State) sendPasteLine(session *Session, now time.Duration) bool {
 func (t *terminal) sendAtPastePrompt(input []byte) bool {
 	dirty, lines := t.promptDirty, t.submittedLines
 	t.promptDirty, t.submittedLines = false, 0
-	if t.sendInput(input, false, true) {
+	if t.deliverLogicalInput(injectionInput{bytes: input, logical: input, typing: true, manual: t.pasteQueue.manual}, false) {
 		return true
 	}
 	t.promptDirty, t.submittedLines = dirty, lines

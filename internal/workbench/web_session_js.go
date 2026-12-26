@@ -61,6 +61,7 @@ func (conn *webDirectConn) Close() error {
 func DialWeb(config sshconn.Config, url string) Connection {
 	conn := &webConn{
 		notify:           config.Notify,
+		restricted:       config.Restricted,
 		url:              url,
 		status:           sshconn.Status{Phase: sshconn.PhaseConnecting, Endpoint: sshconn.Endpoint{Host: config.Host, Port: config.Port, User: config.User}},
 		shells:           map[uint32]*webShell{},
@@ -72,9 +73,12 @@ func DialWeb(config sshconn.Config, url string) Connection {
 	return conn
 }
 
+func (conn *webConn) Restricted() bool { return conn.restricted }
+
 type webConn struct {
-	notify func()
-	url    string
+	restricted bool
+	notify     func()
+	url        string
 
 	mu               sync.Mutex
 	status           sshconn.Status
@@ -185,6 +189,7 @@ func (conn *webConn) Share(notify func()) (Connection, error) {
 	status := conn.Status()
 	child := &webConn{
 		notify:           notify,
+		restricted:       conn.restricted,
 		url:              conn.url,
 		status:           sshconn.Status{Version: 1, Phase: sshconn.PhaseConnecting, Endpoint: status.Endpoint},
 		shells:           map[uint32]*webShell{},

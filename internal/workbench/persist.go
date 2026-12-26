@@ -578,6 +578,8 @@ type savedSession struct {
 	Port      uint16 `json:"port,omitempty"`
 	System    string `json:"system,omitempty"`
 	SavedHost bool   `json:"saved_host,omitempty"`
+	// An externally launched tab must not reconnect unrestricted on restore.
+	LaunchRestricted bool `json:"launch_restricted,omitempty"`
 	// CatalogID is the saved host this tab was opened on. It is what finds the
 	// host again, because several hosts may share one address (a bastion host
 	// with a target behind it each); a tab saved before it existed is found by its
@@ -1189,6 +1191,7 @@ func (state *State) snapshotWithHosts(previousHosts []savedHost) savedState {
 				CustomTitle: savedCustomSessionTitle(session.customTitle), Label: session.Title, Mention: session.Mention, Address: session.host.Address, User: session.host.User,
 				Port: session.host.Port, System: session.host.System.String(), SavedHost: session.HostID != 0, QuickConnect: session.HostID == 0 && session.host.quickConnect && session.usernameAsked,
 				CatalogID: session.savedCatalogID(), RemoteDirectory: session.startDirectory, LocalDirectory: session.localDirectory,
+				LaunchRestricted: session.host.launchRestricted,
 				WorkspaceCommand: session.workspaceCommand,
 				savedTransport:   session.host.transport(),
 			}
@@ -2144,6 +2147,12 @@ func (state *State) restoreSessions(entries []savedSession, active int) []uint32
 		host, ok := state.restoreSessionHost(entry)
 		if !ok {
 			continue
+		}
+		if entry.LaunchRestricted {
+			if !host.isSSH() || host.bootTerminal() || host.isLocal() {
+				continue
+			}
+			host.Restricted, host.launchRestricted = true, true
 		}
 		if entry.SavedHost && entry.User != "" && state.asksSSHUsername(host) {
 			// The login this tab was asked for comes back with it, so

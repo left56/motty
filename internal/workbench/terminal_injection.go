@@ -568,6 +568,7 @@ const (
 // its recording and completion bookkeeping runs when the bytes actually reach
 // the shell, against the prompt the shell is at then.
 type injectionInput struct {
+	manual          bool // keyboard or explicit paste, never automation or a broadcast peer
 	kind            injectionInputKind
 	bytes           []byte
 	logical         []byte

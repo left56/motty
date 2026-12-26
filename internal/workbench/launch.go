@@ -69,6 +69,7 @@ type LoginStart struct {
 // launchOptions are per-session settings a launch asks for on the connection
 // itself. They are never saved with a host.
 type launchOptions struct {
+	restricted      bool
 	interactiveOnly bool
 	idleKeepAlive   time.Duration
 }
@@ -83,6 +84,12 @@ func takeLaunchOption(args []string, index int, options *launchOptions) (next in
 	next = index
 	arg := args[index]
 	switch {
+	case arg == "--restricted", strings.EqualFold(arg, "/RESTRICTED"):
+		options.restricted = true
+		return index, true, nil
+	case arg == "--reuse-window":
+		// The running window already received the request.
+		return index, true, nil
 	case arg == "--interactive-only":
 		// A bastion's launcher asks for a session that stays on its
 		// interactive shell, with no background probes to close it.
@@ -194,9 +201,10 @@ func launchText(args []string) (text, label string, link bool, options launchOpt
 // caller keeps reading the other forms. That includes a protocol Motty cannot
 // open this way (/SSH1, /TELNET, ...) and any switch whose meaning this parser
 // does not know: reading it as something else would connect somewhere the user
-// did not ask for. The generic --interactive-only and --idle-keepalive launch
-// options may travel with the line, since a wrapper around this executable adds
-// its own switches without changing the SecureCRT line.
+// did not ask for. The generic --restricted, --interactive-only and
+// --idle-keepalive launch options, and Motty's /RESTRICTED extension, may
+// travel with the line in any order, since a wrapper around this executable
+// adds its own switches without changing the SecureCRT line.
 func secureCRTWords(args []string) (words []string, label string, options launchOptions, ok bool, err error) {
 	secure := false
 	for _, arg := range args {
@@ -442,6 +450,17 @@ func (state *State) openLaunch(args []string) {
 			state.status = fmt.Sprintf(state.messages.ErrBadTargetFmt, redactLaunchText(text))
 		}
 		return
+	}
+	if options.restricted {
+		if parsed.protocol != protocolSSH || parsed.terminal != terminalSSH {
+			if raise {
+				state.options.Raise()
+			}
+			state.setActiveSection(sectionHosts)
+			state.status = state.messages.Tools.ErrRestrictedSSH
+			return
+		}
+		parsed.restricted = true
 	}
 	if options.interactiveOnly {
 		// The launcher knows this endpoint allows one interactive channel, so

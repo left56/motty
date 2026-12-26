@@ -26,7 +26,7 @@ func (state *State) initializeSFTPPanel(id layoutcore.WorkspaceID, restoring boo
 	// A host whose server refused command probes is not auto-opened in a file
 	// channel: opening one may be what a single-channel gateway tears down on.
 	// The user can still open its file panel explicitly.
-	capable = capable && session.canBrowseFiles() && !session.host.ProbesRefused
+	capable = capable && session.canBrowseFiles() && !session.host.ProbesRefused && !session.restrictedSSH()
 	if !capable && context.Kind == layoutcore.ContextNone {
 		return // an empty tab can initialize when a file-capable host is bound
 	}

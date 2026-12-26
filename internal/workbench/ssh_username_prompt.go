@@ -46,10 +46,21 @@ func (state *State) asksSSHUsername(host Host) bool {
 // while the host still names none, so an edit of the host does not make the
 // tab ask again.
 func (state *State) withAskedUser(tab, host Host) Host {
+	host = state.withLaunchRestricted(tab, host)
 	if !tab.askedUser || tab.ID != host.ID || state.storedLogin(host) != "" {
 		return host
 	}
 	return hostWithAskedUser(host, tab.User)
+}
+
+// withLaunchRestricted keeps a one-time /RESTRICTED or --restricted launch on
+// the tab it opened. Editing or reloading the saved host must not clear it,
+// and the flag is never written back onto that host.
+func (state *State) withLaunchRestricted(tab, host Host) Host {
+	if tab.launchRestricted && tab.ID == host.ID && host.isSSH() && !host.bootTerminal() && !host.isLocal() {
+		host.Restricted, host.launchRestricted = true, true
+	}
+	return host
 }
 
 // hostWithAskedUser is host signing in as user, the answer to the prompt. A

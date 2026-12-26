@@ -1630,6 +1630,8 @@ type ToolsMessages struct {
 	ShareTabs                         string
 	ShareTabsNote                     string
 	AgentForward                      string
+	Restricted                        string
+	ErrRestrictedSSH                  string
 	InteractiveOnly                   string
 	DeviceConsole                     string
 	AgentAccess                       string

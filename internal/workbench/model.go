@@ -95,6 +95,10 @@ type Host struct {
 	// login is reached, and is also learned when a server ends the connection
 	// around the client's probes.
 	InteractiveOnly bool
+	// Restricted allows manual terminal use and ordinary SFTP without command probes.
+	Restricted bool
+	// launchRestricted pins a temporary restriction across saved host edits.
+	launchRestricted bool
 	// ProbesRefused records that this host's server refused the client's
 	// command probes on a live connection, so no command session is sent to it.
 	// File transports remain available: a bastion may refuse exec while still
@@ -312,6 +316,7 @@ type reuseHostPolicy struct {
 	sharedFolder      string
 	alternateShell    string
 	interactiveOnly   bool
+	restricted        bool
 	deviceConsole     bool
 	colorDepth        int
 	desktopEncoding   desktop.Encoding
@@ -325,7 +330,7 @@ func reusePolicyFor(host Host) reuseHostPolicy {
 	policy := reuseHostPolicy{line: host.Line, backspace: host.Backspace, enterCRLF: host.EnterCRLF, setEnv: host.SetEnv, encoding: host.Encoding, user: host.User,
 		localShell: host.localShell, viaSSH: host.ViaSSH, clipboard: host.Clipboard && !host.desktopReadOnly(),
 		console: host.Console, noAudio: host.NoAudio, microphone: host.Microphone, allMonitors: host.AllMonitors, standardSecurity: host.StandardSecurity,
-		standardFallback: host.StandardFallback, tlsOnly: host.TLSOnly, spiceTLS: host.SpiceTLS, legacyTLS: host.LegacyTLS, rawNTLM: host.RawNTLM, noH264: host.NoH264, sharedFolder: host.SharedFolder, alternateShell: host.AlternateShell, interactiveOnly: host.InteractiveOnly, deviceConsole: host.DeviceConsole,
+		standardFallback: host.StandardFallback, tlsOnly: host.TLSOnly, spiceTLS: host.SpiceTLS, legacyTLS: host.LegacyTLS, rawNTLM: host.RawNTLM, noH264: host.NoH264, sharedFolder: host.SharedFolder, alternateShell: host.AlternateShell, interactiveOnly: host.InteractiveOnly, restricted: host.Restricted, deviceConsole: host.DeviceConsole,
 		reconnectOnResize: host.ReconnectOnResize,
 		colorDepth:        host.ColorDepth, desktopEncoding: host.PreferredEncoding, effects: host.desktopEffects(),
 		desktopWidth: host.DesktopWidth, desktopHeight: host.DesktopHeight, desktopScale: host.DesktopScale}
@@ -505,6 +510,7 @@ type Session struct {
 	// interactive session sent no command probes and carries TCP keepalive, so
 	// another tab may not borrow it after the host is edited (see shareFrom).
 	interactiveOnly bool
+	restricted      bool
 	// deviceConsole is the device CLI setting it was dialed with: the transport
 	// reports each shell it opens as a device console or not.
 	deviceConsole bool

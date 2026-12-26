@@ -137,6 +137,9 @@ type hostEditor struct {
 	// interactiveOnly is the host's "Interactive session only" switch: it keeps
 	// the connection to the pty and shell a gateway permits.
 	interactiveOnly bool
+	// restricted is the host's saved restricted mode. A one-time launch flag is
+	// not loaded here, so saving the form cannot write it onto the host.
+	restricted bool
 	// deviceConsole is the host's "Network device CLI" switch. It implies the
 	// interactive session only, whose switch then shows checked and inert.
 	deviceConsole bool
@@ -480,6 +483,10 @@ func (editor *hostEditor) validate(hosts []Host, ignoreID uint32, messages i18n.
 		editor.advancedOpen = true
 		return messages.Tools.ErrLoginPrompt
 	}
+	if editor.restricted && editor.bootTerminal() {
+		editor.advancedOpen = true
+		return messages.Tools.ErrRestrictedSSH
+	}
 	if editor.moshTerminal() && editor.encoding != "" && editor.encoding != charset.UTF8 {
 		return messages.Tools.ErrMoshEncoding
 	}
@@ -609,6 +616,8 @@ func (editor *hostEditor) load(host Host) {
 	editor.forwardX11 = host.ForwardX11
 	editor.agentForward = host.AgentForward
 	editor.shareTabs = host.ShareTabs
+	// A launch flag rides on the tab, not on the host record the form edits.
+	editor.restricted = host.Restricted && !host.launchRestricted
 	editor.interactiveOnly = host.InteractiveOnly
 	editor.deviceConsole = host.DeviceConsole
 	editor.noHistory = host.NoHistory
@@ -630,7 +639,7 @@ func (editor *hostEditor) load(host Host) {
 		editor.alternateShell.Insert(host.AlternateShell)
 	}
 	editor.remoteStart.Insert(host.SFTPRemoteStart)
-	editor.advancedOpen = host.isSSH() && (host.Algo != nil || host.ForwardX11 || host.AgentForward || host.ShareTabs || host.interactiveOnly() || host.NoHistory || host.NoShellIntegration || host.SixelMode != hostSixelDefault || host.AutoRecord || host.IdentitiesOnly || host.LoginCommand != "" || host.LoginPrompt != "" || host.SetEnv != "" || host.LoginCommandPolicy != loginFailureStop)
+	editor.advancedOpen = host.isSSH() && (host.Algo != nil || host.ForwardX11 || host.AgentForward || host.ShareTabs || host.Restricted || host.interactiveOnly() || host.NoHistory || host.NoShellIntegration || host.SixelMode != hostSixelDefault || host.AutoRecord || host.IdentitiesOnly || host.LoginCommand != "" || host.LoginPrompt != "" || host.SetEnv != "" || host.LoginCommandPolicy != loginFailureStop)
 	if host.isSSH() && host.ContainerTool != "" {
 		editor.advancedOpen = true
 	}
@@ -833,6 +842,7 @@ func (editor *hostEditor) host(id uint32) Host {
 		host.ForwardX11 = editor.forwardX11
 		host.AgentForward = editor.agentForward
 		host.ShareTabs = editor.shareTabs && !editor.bootTerminal()
+		host.Restricted = editor.restricted && !editor.bootTerminal()
 		host.InteractiveOnly = editor.interactiveOnly
 		host.DeviceConsole = editor.deviceConsole
 		host.NoHistory = editor.noHistory
@@ -944,6 +954,7 @@ func (editor *hostEditor) reset() {
 	editor.shareTabs = false
 	editor.forwardX11, editor.agentForward, editor.noHistory, editor.autoRecord, editor.transfer = false, false, false, false, transferAuto
 	editor.sixelMode = hostSixelDefault
+	editor.restricted = false
 	editor.interactiveOnly, editor.deviceConsole = false, false
 	editor.agentAccess = false
 	editor.agentAccessChanged = false

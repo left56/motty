@@ -3760,6 +3760,13 @@ func (state *State) connectParsedInScope(parsed connection, allowed func(Host) b
 			return false
 		}
 		chosen := host
+		if parsed.restricted {
+			if !host.isSSH() || host.bootTerminal() || host.isLocal() {
+				state.status = state.messages.Tools.ErrRestrictedSSH
+				return true
+			}
+			chosen.Restricted, chosen.launchRestricted = true, true
+		}
 		state.setLinkPassword(&chosen, parsed.password)
 		if parsed.alternateShell != "" {
 			chosen.AlternateShell = parsed.alternateShell
@@ -3814,6 +3821,7 @@ func (state *State) connectParsedInScope(parsed connection, allowed func(Host) b
 		Protocol: parsed.protocol, Terminal: parsed.terminal, ViaSSH: parsed.viaSSH,
 		AlternateShell: parsed.alternateShell,
 		DesktopWidth:   parsed.desktopSize.width, DesktopHeight: parsed.desktopSize.height,
+		Restricted: parsed.restricted, launchRestricted: parsed.restricted,
 		InteractiveOnly: parsed.interactiveOnly, FTPMode: parsed.ftpMode, quickConnect: parsed.quickConnect,
 	}
 	state.setLinkPassword(&adhoc, parsed.password)
@@ -4907,6 +4915,12 @@ func (state *State) openHostSession(host Host) *Session {
 		if session.containerCommand != "" || session.HostID != host.ID || session.host.linkOrigin != host.linkOrigin {
 			continue
 		}
+		// A one-time restricted launch belongs to its tab. Reopening the saved
+		// host, which does not carry that flag, must not redial this tab as an
+		// ordinary session or drop the restriction on reconnect.
+		if session.host.launchRestricted != host.launchRestricted {
+			continue
+		}
 		if !session.restored && (session.dialedProtocol != host.Protocol || session.dialedTerminal != host.Terminal) {
 			continue
 		}
@@ -4935,7 +4949,7 @@ func (state *State) openHostSession(host Host) *Session {
 			// policy it dialed with, even after the saved host has been edited.
 			algoMode, algoList := host.savedAlgo()
 			if (host.isSSH() && host.ID != localHostID || host.isDesktop()) && (session.dialedAlgoMode != algoMode || session.dialedAlgoList != algoList ||
-				(host.isSSH() && (session.interactiveOnly != host.InteractiveOnly || session.deviceConsole != host.DeviceConsole)) ||
+				(host.isSSH() && (session.restricted != host.Restricted || session.interactiveOnly != host.InteractiveOnly || session.deviceConsole != host.DeviceConsole)) ||
 				!session.reuseOptions.Equal(host.SSHOptions) ||
 				session.dialedHostAuth != host.Auth ||
 				session.dialedHostIdentity != host.Identity ||
@@ -5142,7 +5156,7 @@ func (state *State) bindSessionToPane(workspaceID layoutcore.WorkspaceID, paneID
 		paneSlot:         state.claimPaneSlot(),
 		conn:             conn,
 		shared:           conn != nil,
-		host:             host,
+		host:             state.withLaunchRestricted(host, host),
 		relay:            relay,
 		containerCommand: command,
 		customTitle:      customTitle,

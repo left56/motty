@@ -189,6 +189,9 @@ func splitTransferStart(tail, data []byte) (index int, receiving bool) {
 // scanTransfer is run on shell output before it reaches the screen. It returns
 // the part that belongs to the screen; the rest has been taken by a transfer.
 func (state *State) scanTransfer(session *Session, rx []byte) []byte {
+	if session.restrictedSSH() {
+		return rx
+	}
 	t := session.term
 	transfer := &session.transfer
 	if transfer.phase != transferNone {

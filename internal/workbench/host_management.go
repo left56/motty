@@ -694,8 +694,8 @@ func (state *State) replaceHost(index int, previous, updated Host) Host {
 		if session.HostID != updated.ID {
 			continue
 		}
-		// A login the tab was asked for outlives the edit while the host
-		// still names none.
+		// A login the tab was asked for, and a one-time restricted launch,
+		// outlive the edit. Neither is written back onto the saved host.
 		session.host = state.withAskedUser(session.host, updated)
 		if previous.Label != updated.Label {
 			state.renameSession(session, updated.Label)

@@ -195,6 +195,15 @@ PowerShell 里输入 `wsl`：只有 Motty 自己启动的 Shell 才能上报所�
 添加 `--command "adb devices"` 会在 Shell 就绪后像用户输入一样执行这一行命令，
 执行完仍保留交互 Shell；该命令只对本终端生效，并替代 Shell 已保存的启动命令。
 
+**受限模式** 适合手动操作 SSH 终端和上传文件。在 SSH 主机的高级选项中勾选「受限模式」，保存并重新连接。也可以只为本次连接启用，下面两种写法等效。`/RESTRICTED` 是 Motty 对 SecureCRT 兼容参数的扩展。
+
+```sh
+motty /SSH2 /RESTRICTED /L deploy /P 22 server.example.com
+motty --restricted deploy@server.example.com
+```
+
+受限会话保留键盘输入、主动粘贴和必要的终端应答。登录时跳过后台命令、Shell 集成、自动登录步骤和终端空闲输入。手动打开文件面板可浏览目录、建目录和上传文件。请核对当前目标和目录后再上传。该模式保留 SSH 主机密钥校验，不额外读取系统身份文件，不自动改用 SCP、提权 SFTP 或另一条文件连接。服务器拒绝 SFTP 时上传会失败。只需使用这一项即可保留文件传输，同时启用「仅交互会话」会禁用 SFTP。手动输入和文件操作仍受服务端审计。
+
 外部启动器可添加 `--interactive-only` 让会话只保留交互 Shell、不发送后台探测，添加
 `--idle-keepalive 1m` 在确认 Shell 提示符空闲后按协议发送空闲探测（SSH 为 NUL）。间隔
 支持 1 秒到 24 小时；两个选项都只作用于本次启动打开的会话，也可与 SecureCRT

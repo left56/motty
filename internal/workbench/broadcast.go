@@ -63,6 +63,15 @@ type broadcastMenu struct {
 // allocating; a tab holds no more than the restored-session limit.
 const broadcastPaneLimit = 16
 
+// manualText is reserved for direct UI text input and user-confirmed paste.
+// Programmatic commands (e.g. snippets) still go through typed.
+func (state *State) manualText(session *Session, input []byte) bool {
+	if session.restrictedSSH() {
+		return session.term.sendManualInput(input, input, true, false, false)
+	}
+	return state.typed(session, input)
+}
+
 // typed sends what the user typed to a session's shell and, when its tab is
 // broadcasting, to the shells of the other panes of the tab.
 func (state *State) typed(session *Session, input []byte) bool {
@@ -114,7 +123,7 @@ func (state *State) typedWin32Key(session *Session, input, logical []byte, typin
 		state.completionFlushPendingCycle(session)
 	}
 	unknown := typing && len(logical) == 0
-	accepted := session.term.sendLogicalInput(input, logical, true, typing, unknown, true)
+	accepted := session.term.sendManualInput(input, logical, typing, unknown, true)
 	if accepted && typing {
 		state.wakeTypingBehindProbe(session)
 	}
@@ -167,6 +176,9 @@ func (state *State) broadcastInput(source uint32, input, logical []byte, typing,
 }
 
 func (state *State) forEachBroadcastPeer(source uint32, send func(*Session)) {
+	if origin, ok := state.sessionByIDPointer(source); ok && origin.restrictedSSH() {
+		return
+	}
 	workspaceID, _, ok := state.deck.PaneForSession(layoutcore.SessionID(source))
 	if !ok {
 		return
@@ -183,7 +195,7 @@ func (state *State) forEachBroadcastPeer(source uint32, send func(*Session)) {
 			if peer.ID == source || !state.broadcastReaches(peer.ID) || state.broadcastPausedSession(peer.ID) || workspaceSessionState(peer) != workspacePaneConnected {
 				continue
 			}
-			if !peer.term.transferHoldsInput {
+			if !peer.restrictedSSH() && !peer.term.transferHoldsInput {
 				send(peer)
 			}
 		}
@@ -198,7 +210,7 @@ func (state *State) forEachBroadcastPeer(source uint32, send func(*Session)) {
 			continue
 		}
 		if peer, ok := state.sessionByIDPointer(uint32(pane.SessionID)); ok && workspaceSessionState(peer) == workspacePaneConnected {
-			if !peer.term.transferHoldsInput && !state.broadcastPausedSession(peer.ID) {
+			if !peer.restrictedSSH() && !peer.term.transferHoldsInput && !state.broadcastPausedSession(peer.ID) {
 				send(peer)
 			}
 		}

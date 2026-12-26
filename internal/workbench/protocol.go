@@ -95,7 +95,9 @@ func (host Host) interactiveOnly() bool { return host.InteractiveOnly || host.De
 // command sessions must not be sent: the host is kept to its interactive
 // session, or its server refused command probes. File transports remain
 // available unless interactiveOnly is set.
-func (host Host) probesDisabled() bool { return host.interactiveOnly() || host.ProbesRefused }
+func (host Host) probesDisabled() bool {
+	return host.Restricted || host.interactiveOnly() || host.ProbesRefused
+}
 
 func (host Host) isWSL() bool { return host.Protocol == protocolWSL }
 
@@ -322,6 +324,7 @@ type savedTransport struct {
 	// probes is saved this way; a server that merely refused exec requests is
 	// recorded in ProbesRefused instead.
 	InteractiveOnly bool `json:"interactive_only,omitempty"`
+	Restricted      bool `json:"restricted,omitempty"`
 	// DeviceConsole is set for an SSH host whose session is a network device's
 	// command line rather than a shell.
 	DeviceConsole bool `json:"device_console,omitempty"`
@@ -531,6 +534,7 @@ func (host Host) transport() savedTransport {
 	transport.ShareTabs = host.ShareTabs && !host.bootTerminal()
 	transport.ForwardX11, transport.AgentForward, transport.NoHistory, transport.AutoRecord, transport.Transfer = host.ForwardX11, host.AgentForward, host.NoHistory, host.AutoRecord, host.savedTransfer()
 	transport.Sixel = host.SixelMode.saved()
+	transport.Restricted = host.Restricted && !host.launchRestricted
 	transport.InteractiveOnly, transport.DeviceConsole = host.InteractiveOnly, host.DeviceConsole
 	transport.LoginCommand = host.LoginCommand
 	transport.SetEnv = host.SetEnv
@@ -589,6 +593,10 @@ func (host *Host) applyTransport(transport savedTransport) bool {
 		host.IdentitiesOnly = transport.IdentitiesOnly
 		host.ForwardX11 = transport.ForwardX11
 		host.AgentForward = transport.AgentForward
+		if transport.Restricted && transport.Terminal != "" && transport.Terminal != "ssh" {
+			return false
+		}
+		host.Restricted = transport.Restricted
 		host.InteractiveOnly = transport.InteractiveOnly
 		host.DeviceConsole = transport.DeviceConsole
 		host.NoHistory = transport.NoHistory

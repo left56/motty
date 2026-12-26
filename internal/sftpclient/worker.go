@@ -4237,6 +4237,13 @@ func (worker *Worker) uploadStreamWithOptions(client transferRemote, openSource 
 	if partialExists && (partialInfo.IsDir() || partialInfo.Mode()&os.ModeSymlink != 0) {
 		return 0, 0, fmt.Errorf("%w: %s", ErrSymbolicLink, partial)
 	}
+	if restricted, ok := client.(*restrictedRemote); ok {
+		// Bind the exact paths chosen above, including long and isolated names.
+		// A different upload on the same subsystem must not inherit them.
+		scoped := *restricted
+		scoped.partial, scoped.final = partial, remotePath
+		client = &scoped
+	}
 	// Only a resume keeps what a partial already holds. Every other upload
 	// starts from an empty file, which O_TRUNC gives in the open request itself
 	// instead of a separate truncate round trip per file. The partial is opened
@@ -4586,6 +4593,9 @@ func (source closeOnce) Close() error { return source.close() }
 // into the destination folder of this worker's server. The source is opened
 // once per attempt; a cancel closes it so a read waiting on the network ends.
 func (worker *Worker) remoteCopy(destination Remote, next request, generation uint64) (files int, bytes, resumed int64, err error) {
+	if _, restricted := destination.(*restrictedRemote); restricted {
+		return 0, 0, 0, ErrUnsupported
+	}
 	client, ok := destination.(transferRemote)
 	if !ok || IsSCP(destination) {
 		return 0, 0, 0, fmt.Errorf("sftp: server-to-server copy requires SFTP on both servers")

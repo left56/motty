@@ -89,7 +89,7 @@ func (hub *AIHub) desktopSFTPTarget(ctx context.Context, handle string) (desktop
 		// A container shell sees another file system than the host the SFTP
 		// connection reaches, so only host-file shells (such as a mux attach) qualify.
 		if err != nil || s.conn == nil || s.term == nil || !aiSessionInfo(s).Ready || !s.hasServer() || s.phase != sshconn.PhaseConnected ||
-			s.host.interactiveOnly() || s.interactiveOnly || s.deviceConsole || s.host.Transfer == transferSCP ||
+			s.restrictedSSH() || s.host.interactiveOnly() || s.interactiveOnly || s.deviceConsole || s.host.Transfer == transferSCP ||
 			s.containerCommand != "" && !s.commandSeesHostFiles {
 			return desktopSFTPTarget{}, errors.New("SFTP transfers require a connected desktop SSH session with SFTP enabled")
 		}
