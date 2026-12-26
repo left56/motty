@@ -1877,7 +1877,9 @@ type Messages struct {
 func For(language Language) Messages {
 	switch language {
 	case Russian:
-		return russianMessages
+		messages := russianMessages
+		messages.Proxmox = russianProxmox
+		return messages
 	case Chinese:
 		messages := ChineseMessages
 		messages.AIPanel, messages.AISettings, messages.Tools = chineseAIPanel, chineseAISettings, chineseTools
