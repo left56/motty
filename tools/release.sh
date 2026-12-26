@@ -136,8 +136,15 @@ release_assets() {
 # signatures do not verify against the release key (or PUBKEY, for tests).
 check_release_dir() {
 	local dir=$1 version=$2 key=${3:-}
-	local expected present name missing=0 extra=0
-	expected=$(release_assets "$version" | sort)
+	local expected present name missing=0 extra=0 signed=1
+	# A fork that does not ship in-place updates has no SIGNATURES manifest.
+	# The package matrix and SHA256SUMS are still required.
+	[ -f "$dir/SIGNATURES" ] || signed=0
+	if [ "$signed" = 0 ]; then
+		expected=$(release_assets "$version" | grep -vx 'SIGNATURES' | sort)
+	else
+		expected=$(release_assets "$version" | sort)
+	fi
 	present=$(cd "$dir" && ls -1 | sort)
 	if [ "$expected" != "$present" ]; then
 		missing=$(comm -23 <(printf '%s\n' "$expected") <(printf '%s\n' "$present"))
@@ -157,6 +164,10 @@ check_release_dir() {
 		(cd "$dir" && sha256sum -c --quiet SHA256SUMS) || { echo "   SHA256SUMS does not match the files" >&2; return 1; }
 	else
 		(cd "$dir" && shasum -a 256 -c SHA256SUMS >/dev/null) || { echo "   SHA256SUMS does not match the files" >&2; return 1; }
+	fi
+	if [ "$signed" = 0 ]; then
+		echo "   $dir is the complete unsigned matrix of $version"
+		return 0
 	fi
 	local packages sigs
 	# One signature per package, never per manifest: the count comes from the
@@ -244,19 +255,25 @@ if [ -n "$sums_tag" ]; then
 	# Sign here, once, with the whole matrix in hand: a build job only sees the
 	# packages of its own platform, so a manifest written there is overwritten by
 	# the next job's upload and leaves that platform out of the release.
-	[ -n "${MOTTY_UPDATE_SIGNING_KEY:-}" ] || {
-		echo "MOTTY_UPDATE_SIGNING_KEY is not set: refusing to finalize a release that cannot be updated in place" >&2
-		exit 1
-	}
-	key=$workdir/update.key
-	(umask 077 && printf '%s\n' "$MOTTY_UPDATE_SIGNING_KEY" >"$key")
-	(cd "$here" && go run ./tools/updatesign sign -key "$key" -version "$version" -dir "$scratch")
+	# Without the key the packages still get SHA256SUMS and stay on GitHub;
+	# installed copies cannot update in place.
+	if [ -n "${MOTTY_UPDATE_SIGNING_KEY:-}" ]; then
+		key=$workdir/update.key
+		(umask 077 && printf '%s\n' "$MOTTY_UPDATE_SIGNING_KEY" >"$key")
+		(cd "$here" && go run ./tools/updatesign sign -key "$key" -version "$version" -dir "$scratch")
+	else
+		echo "warning: MOTTY_UPDATE_SIGNING_KEY is not set; finalizing an unsigned release" >&2
+	fi
 	(cd "$scratch" && sums_packages > SHA256SUMS && cat SHA256SUMS)
 	# Nothing is uploaded until the whole thing is provably the matrix we mean
 	# to publish: a half-signed or wrongly named release stays a draft.
 	check_release_body "$sums_tag" "$expect_viva"
 	check_release_dir "$scratch" "$version"
-	gh release upload "$sums_tag" --clobber "$scratch/SIGNATURES" "$scratch/SHA256SUMS"
+	if [ -f "$scratch/SIGNATURES" ]; then
+		gh release upload "$sums_tag" --clobber "$scratch/SIGNATURES" "$scratch/SHA256SUMS"
+	else
+		gh release upload "$sums_tag" --clobber "$scratch/SHA256SUMS"
+	fi
 	exit 0
 fi
 
@@ -499,9 +516,6 @@ signing_key=
 if [ -n "${MOTTY_UPDATE_SIGNING_KEY:-}" ]; then
 	signing_key=$work/update.key
 	(umask 077 && printf '%s\n' "$MOTTY_UPDATE_SIGNING_KEY" >"$signing_key")
-elif [ -n "$tag" ]; then
-	echo "MOTTY_UPDATE_SIGNING_KEY is not set: refusing to upload a release that cannot be updated in place" >&2
-	exit 1
 else
 	echo "warning: MOTTY_UPDATE_SIGNING_KEY is not set; the packages will not be installable in place" >&2
 fi
